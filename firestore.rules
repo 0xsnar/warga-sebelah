@@ -15,7 +15,7 @@ service cloud.firestore {
     //   - banner: map (required) - Banner appearance configuration
     //       - mode: string (required, enum: 'preset' | 'image' | 'gradient')
     //       - preset: string (required, 1..64 chars)
-    //       - imageUrl: string (required, <= 500000 chars, empty / http(s) / relative / data:image base64)
+    //       - imageUrl: string (required, <= 700000 chars, empty / http(s) / relative / data:image base64)
     //       - imagePosition: string (required, enum: 'top' | 'center' | 'bottom')
     //       - imageOverlayOpacity: number (required, 0..0.6)
     //       - gradientFrom: string (required, 1..32 chars)
@@ -28,7 +28,7 @@ service cloud.firestore {
     //       - footerText: string (required, 0..200 chars)
     //       - avatarMode: string (required, enum: 'mascot' | 'image' | 'initials')
     //       - mascot: string (required, 1..64 chars)
-    //       - avatarImageUrl: string (required, <= 300000 chars, empty / http(s) / relative / data:image base64)
+    //       - avatarImageUrl: string (required, <= 500000 chars, empty / http(s) / relative / data:image base64)
     //       - initials: string (required, 0..10 chars)
     //       - avatarBgColor: string (required, 1..32 chars)
     //       - showAvatarBorder: bool (required)
@@ -87,11 +87,6 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
-    // Check if the authenticated user owns the resource by document ID
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
     // Validate that a map has all required keys and only allowed keys
     function hasExactKeys(mapData, keys) {
       return mapData is map &&
@@ -111,20 +106,37 @@ service cloud.firestore {
 
     // Validate a safe link URL matching the app's sanitizeUrl() allowlist
     // Blocks javascript:, data:, vbscript:, and other dangerous schemes
+    // Uses prefix slicing instead of regex for fast, RE2-safe evaluation
     function isValidLinkUrl(url, maxLen) {
       return url is string &&
              url.size() <= maxLen &&
              (url == '' ||
-              url.matches("^(https://|http://|mailto:|tel:|#|/).*"));
+              (url.size() >= 8 && url[0:8] == 'https://') ||
+              (url.size() >= 7 && url[0:7] == 'http://') ||
+              (url.size() >= 7 && url[0:7] == 'mailto:') ||
+              (url.size() >= 4 && url[0:4] == 'tel:') ||
+              (url.size() >= 1 && (url[0:1] == '#' || url[0:1] == '/')));
     }
 
     // Validate an image URL (empty, https/http, relative path, or compressed data:image base64)
+    // Uses prefix slicing instead of regex so large base64 data URLs never hit RE2 limits
     function isValidImageUrl(url, maxLen) {
       return url is string &&
              url.size() <= maxLen &&
              (url == '' ||
-              url.matches("^(https://|http://|/).*") ||
-              url.matches("^data:image/(png|jpeg|jpg|webp|gif|svg\\+xml);base64,.*"));
+              (url.size() >= 8 && url[0:8] == 'https://') ||
+              (url.size() >= 7 && url[0:7] == 'http://') ||
+              (url.size() >= 1 && url[0:1] == '/') ||
+              (url.size() >= 22 && (
+                url[0:22] == 'data:image/png;base64,' ||
+                url[0:22] == 'data:image/gif;base64,' ||
+                url[0:22] == 'data:image/jpg;base64,'
+              )) ||
+              (url.size() >= 23 && (
+                url[0:23] == 'data:image/webp;base64,' ||
+                url[0:23] == 'data:image/jpeg;base64,'
+              )) ||
+              (url.size() >= 26 && url[0:26] == 'data:image/svg+xml;base64,'));
     }
 
     // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS...)
@@ -154,7 +166,7 @@ service cloud.firestore {
       return hasExactKeys(banner, keys) &&
              banner.mode in ['preset', 'image', 'gradient'] &&
              isBoundedString(banner.preset, 1, 64) &&
-             isValidImageUrl(banner.imageUrl, 500000) &&
+             isValidImageUrl(banner.imageUrl, 700000) &&
              banner.imagePosition in ['top', 'center', 'bottom'] &&
              banner.imageOverlayOpacity is number &&
              banner.imageOverlayOpacity >= 0 &&
@@ -184,7 +196,7 @@ service cloud.firestore {
              isBoundedString(profile.footerText, 0, 200) &&
              profile.avatarMode in ['mascot', 'image', 'initials'] &&
              isBoundedString(profile.mascot, 1, 64) &&
-             isValidImageUrl(profile.avatarImageUrl, 300000) &&
+             isValidImageUrl(profile.avatarImageUrl, 500000) &&
              isBoundedString(profile.initials, 0, 10) &&
              isBoundedString(profile.avatarBgColor, 1, 32) &&
              profile.showAvatarBorder is bool &&

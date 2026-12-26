@@ -63,9 +63,11 @@ export function AdminPanel({
 
   function showToast(type: 'ok' | 'err', text: string) {
     setFeedback({ type, text });
-    window.setTimeout(() => {
-      setFeedback((prev) => (prev?.text === text ? null : prev));
-    }, 3000);
+    if (type === 'ok') {
+      window.setTimeout(() => {
+        setFeedback((prev) => (prev?.text === text ? null : prev));
+      }, 3500);
+    }
   }
 
   async function handleSave() {
@@ -133,7 +135,15 @@ export function AdminPanel({
 
             <button
               type="button"
-              onClick={onViewPublic}
+              onClick={() => {
+                if (isDirty) {
+                  const proceed = window.confirm(
+                    'Masih ada perubahan yang belum disimpan. Tetap buka halaman utama?'
+                  );
+                  if (!proceed) return;
+                }
+                onViewPublic();
+              }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#1e1b3a]/25 bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#1e1b3a] hover:border-[#1e1b3a]"
             >
               <ExternalLink size={14} />
@@ -166,16 +176,46 @@ export function AdminPanel({
         </div>
       </header>
 
-      {/* Toast Feedback */}
-      {feedback && (
+      {/* Persistent Error Banner */}
+      {feedback?.type === 'err' && (
+        <div className="mx-auto max-w-[1220px] px-4 pt-4">
+          <div className="flex items-start justify-between gap-3 rounded-[16px] border-[1.5px] border-[#c93b3b] bg-[#fff0f0] px-4 py-3 text-[13px] font-bold text-[#9c2222]">
+            <span>{feedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="shrink-0 cursor-pointer rounded-lg px-2 py-0.5 text-[12px] hover:bg-[#ffd9d9]"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved Reminder Banner */}
+      {isDirty && feedback?.type !== 'err' && (
+        <div className="mx-auto max-w-[1220px] px-4 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#e3b25a] bg-[#fff6dc] px-3.5 py-2 text-[12.5px] font-semibold text-[#6b4809]">
+            <span>
+              Perubahan belum tayang di halaman utama sampai kamu menekan{' '}
+              <strong>Simpan Perubahan</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="cursor-pointer rounded-[10px] border border-[#1e1b3a] bg-[#ffd86b] px-3 py-1 text-[12px] font-extrabold text-[#1e1b3a]"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Sekarang'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Success Toast */}
+      {feedback?.type === 'ok' && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 px-4">
-          <div
-            className={`rounded-full border-[1.5px] border-[#1e1b3a] px-4 py-2 text-center text-[13px] font-bold shadow-[0_4px_0_0_#1e1b3a] ${
-              feedback.type === 'ok'
-                ? 'bg-[#ffd86b] text-[#1e1b3a]'
-                : 'bg-[#ffe4e4] text-[#b42c2c]'
-            }`}
-          >
+          <div className="rounded-full border-[1.5px] border-[#1e1b3a] bg-[#ffd86b] px-4 py-2 text-center text-[13px] font-bold text-[#1e1b3a] shadow-[0_4px_0_0_#1e1b3a]">
             {feedback.text}
           </div>
         </div>

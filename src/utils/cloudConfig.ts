@@ -74,14 +74,23 @@ export async function saveCloudSiteConfig(
     saveSiteConfigCache(payload);
     return { ok: true };
   } catch (err) {
+    console.error('[WargaSebelah] Gagal menyimpan ke Firestore:', err);
+    const code =
+      typeof err === 'object' && err && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
     const message =
       err instanceof Error ? err.message : 'Gagal menyimpan perubahan ke Firebase.';
-    if (message.includes('permission-denied') || message.includes('Missing or insufficient')) {
+    if (
+      code === 'permission-denied' ||
+      message.includes('permission-denied') ||
+      message.includes('Missing or insufficient')
+    ) {
       return {
         ok: false,
-        error: 'Akses ditolak oleh Firestore Rules. Pastikan kamu login dengan akun admin terverifikasi.',
+        error: `Akses/validasi ditolak oleh Firestore Rules (${code || 'permission-denied'}). Periksa ukuran/format gambar & pastikan login dengan akun admin terverifikasi.`,
       };
     }
-    return { ok: false, error: message };
+    return { ok: false, error: `${code ? `[${code}] ` : ''}${message}` };
   }
 }
