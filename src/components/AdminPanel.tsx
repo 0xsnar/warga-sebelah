@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ExternalLink,
@@ -22,7 +22,8 @@ type AdminTabId = 'banner' | 'profile' | 'links' | 'theme';
 
 interface AdminPanelProps {
   savedConfig: SiteConfig;
-  onSave: (next: SiteConfig) => { ok: boolean; error?: string };
+  adminEmail: string;
+  onSave: (next: SiteConfig) => Promise<{ ok: boolean; error?: string }>;
   onReset: () => SiteConfig;
   onViewPublic: () => void;
   onLogout: () => void;
@@ -30,6 +31,7 @@ interface AdminPanelProps {
 
 export function AdminPanel({
   savedConfig,
+  adminEmail,
   onSave,
   onReset,
   onViewPublic,
@@ -38,32 +40,53 @@ export function AdminPanel({
   const [draft, setDraft] = useState<SiteConfig>(() => structuredClone(savedConfig));
   const [activeTab, setActiveTab] = useState<AdminTabId>('banner');
   const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(savedConfig);
 
+  const prevSavedRef = useRef<string>(JSON.stringify(savedConfig));
+
+  // Sync draft when remote cloud config arrives if user has no unsaved local edits
+  useEffect(() => {
+    const nextSavedJson = JSON.stringify(savedConfig);
+    setDraft((prev) => {
+      if (JSON.stringify(prev) === prevSavedRef.current) {
+        return structuredClone(savedConfig);
+      }
+      return prev;
+    });
+    prevSavedRef.current = nextSavedJson;
+  }, [savedConfig]);
+
   function showToast(type: 'ok' | 'err', text: string) {
     setFeedback({ type, text });
     window.setTimeout(() => {
       setFeedback((prev) => (prev?.text === text ? null : prev));
-    }, 2600);
+    }, 3000);
   }
 
-  function handleSave() {
-    const res = onSave(draft);
-    if (res.ok) {
-      showToast('ok', 'Perubahan disimpan & langsung tampil di halaman utama!');
-    } else {
-      showToast('err', res.error || 'Gagal menyimpan perubahan.');
+  async function handleSave() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await onSave(draft);
+      if (res.ok) {
+        showToast('ok', 'Tersimpan online & langsung tampil untuk semua pengunjung!');
+      } else {
+        showToast('err', res.error || 'Gagal menyimpan perubahan.');
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
   function handleReset() {
     const fresh = onReset();
     setDraft(structuredClone(fresh));
-    showToast('ok', 'Dikembalikan ke desain awal Figma.');
+    showToast('ok', 'Draft dikembalikan ke desain awal Figma.');
   }
 
   const tabs: Array<{ id: AdminTabId; label: string; icon: typeof ImageIcon }> = [
@@ -91,7 +114,7 @@ export function AdminPanel({
                   <span className="text-[#c96e14]">• Ada perubahan belum disimpan</span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[#287d4c]">
-                    <Check size={11} /> Tersimpan
+                    <Check size={11} /> Tersimpan Online
                   </span>
                 )}
               </div>
@@ -120,14 +143,15 @@ export function AdminPanel({
             <button
               type="button"
               onClick={handleSave}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border-[1.5px] border-[#1e1b3a] px-4 py-1.5 text-[12.5px] font-extrabold transition-all ${
+              disabled={saving}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border-[1.5px] border-[#1e1b3a] px-4 py-1.5 text-[12.5px] font-extrabold transition-all disabled:opacity-60 ${
                 isDirty
                   ? 'bg-[#ffd86b] text-[#1e1b3a] shadow-[0_3px_0_0_#1e1b3a] hover:-translate-y-0.5'
                   : 'bg-[#e6e0f0] text-[#625d73]'
               }`}
             >
               <Save size={14} />
-              <span>Simpan Perubahan</span>
+              <span>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
             </button>
 
             <button
@@ -146,7 +170,7 @@ export function AdminPanel({
       {feedback && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 px-4">
           <div
-            className={`rounded-full border-[1.5px] border-[#1e1b3a] px-4 py-2 text-[13px] font-bold shadow-[0_4px_0_0_#1e1b3a] ${
+            className={`rounded-full border-[1.5px] border-[#1e1b3a] px-4 py-2 text-center text-[13px] font-bold shadow-[0_4px_0_0_#1e1b3a] ${
               feedback.type === 'ok'
                 ? 'bg-[#ffd86b] text-[#1e1b3a]'
                 : 'bg-[#ffe4e4] text-[#b42c2c]'
@@ -226,6 +250,7 @@ export function AdminPanel({
           {activeTab === 'theme' && (
             <ThemeSettingsTab
               config={draft}
+              adminEmail={adminEmail}
               onChangeTheme={(theme) => setDraft({ ...draft, theme })}
               onImportConfig={(next) => setDraft(next)}
               onResetDefault={handleReset}
@@ -244,7 +269,7 @@ export function AdminPanel({
               <span className="text-[12px] font-extrabold uppercase tracking-wider text-[#625d73]">
                 Pratinjau Langsung
               </span>
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#625d73] border border-[#e4dff2]">
+              <span className="rounded-full border border-[#e4dff2] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#625d73]">
                 Mobile 390px
               </span>
             </div>

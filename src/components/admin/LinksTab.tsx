@@ -119,9 +119,9 @@ export function LinksTab({
     setUploadError('');
     try {
       const dataUrl = await compressImageFile(file, {
-        maxWidth: 320,
-        maxHeight: 320,
-        quality: 0.85,
+        maxWidth: 240,
+        maxHeight: 240,
+        quality: 0.76,
       });
       updateProduct(id, { thumbMode: 'image', thumbImageUrl: dataUrl });
     } catch (err) {

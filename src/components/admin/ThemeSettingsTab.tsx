@@ -1,15 +1,12 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Check, Copy, Download, Lock, RotateCcw, Upload } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { Check, Copy, Download, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
 import { THEME_PRESETS } from '../../data/defaultConfig';
 import type { SiteConfig, ThemeConfig } from '../../types';
-import {
-  getAdminPassword,
-  parseImportedConfig,
-  setAdminPassword,
-} from '../../utils/storage';
+import { parseImportedConfig } from '../../utils/storage';
 
 interface ThemeSettingsTabProps {
   config: SiteConfig;
+  adminEmail: string;
   onChangeTheme: (next: ThemeConfig) => void;
   onImportConfig: (next: SiteConfig) => void;
   onResetDefault: () => void;
@@ -17,6 +14,7 @@ interface ThemeSettingsTabProps {
 
 export function ThemeSettingsTab({
   config,
+  adminEmail,
   onChangeTheme,
   onImportConfig,
   onResetDefault,
@@ -27,9 +25,7 @@ export function ThemeSettingsTab({
   );
   const [copiedJson, setCopiedJson] = useState(false);
 
-  const [currentPass, setCurrentPass] = useState('');
-  const [newPass, setNewPass] = useState('');
-  const [passMsg, setPassMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const estimatedKb = Math.round(new Blob([JSON.stringify(config)]).size / 1024);
 
   function handleExportJson() {
     const blob = new Blob([JSON.stringify(config, null, 2)], {
@@ -74,23 +70,6 @@ export function ThemeSettingsTab({
     } finally {
       e.target.value = '';
     }
-  }
-
-  function handleChangePassword(e: FormEvent) {
-    e.preventDefault();
-    const expected = getAdminPassword();
-    if (currentPass !== expected) {
-      setPassMsg({ type: 'err', text: 'Kata sandi saat ini tidak cocok.' });
-      return;
-    }
-    if (newPass.trim().length < 4) {
-      setPassMsg({ type: 'err', text: 'Kata sandi baru minimal 4 karakter.' });
-      return;
-    }
-    setAdminPassword(newPass.trim());
-    setCurrentPass('');
-    setNewPass('');
-    setPassMsg({ type: 'ok', text: 'Kata sandi admin berhasil diperbarui.' });
   }
 
   return (
@@ -171,11 +150,16 @@ export function ThemeSettingsTab({
 
       {/* Backup / Restore */}
       <div className="space-y-3 rounded-[20px] border border-[#e4dff2] bg-white p-4">
-        <h3 className="text-[14px] font-extrabold text-[#1e1b3a]">
-          Backup &amp; Restore Konfigurasi
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[14px] font-extrabold text-[#1e1b3a]">
+            Backup &amp; Restore Konfigurasi
+          </h3>
+          <span className="rounded-full bg-[#fbf7ea] px-2.5 py-0.5 text-[11px] font-bold text-[#625d73] border border-[#e4dff2]">
+            Ukuran data: {estimatedKb} KB / 900 KB
+          </span>
+        </div>
         <p className="text-[12px] text-[#625d73]">
-          Perubahan tersimpan di browser ini. Unduh JSON untuk cadangan atau memindahkannya ke perangkat lain / kode produksi.
+          Data tersimpan live di Cloud Firestore. Gunakan ekspor/impor JSON untuk cadangan konfigurasi.
         </p>
 
         <input
@@ -219,20 +203,20 @@ export function ThemeSettingsTab({
             onClick={() => {
               if (
                 window.confirm(
-                  'Kembalikan seluruh banner, profil, produk, dan tautan ke desain awal Figma?'
+                  'Muat ulang desain awal ke draft? Klik Simpan Perubahan nanti untuk menerapkannya secara online.'
                 )
               ) {
                 onResetDefault();
                 setStatusMsg({
                   type: 'ok',
-                  text: 'Semua pengaturan telah dikembalikan ke desain awal.',
+                  text: 'Desain awal dimuat ke draft. Klik Simpan Perubahan untuk menerbitkan.',
                 });
               }
             }}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#f2c6c6] bg-[#fff5f5] px-3.5 py-2 text-[12.5px] font-bold text-[#c93b3b] hover:bg-[#ffe8e8]"
           >
             <RotateCcw size={14} />
-            <span>Reset Awal</span>
+            <span>Reset Draft</span>
           </button>
         </div>
 
@@ -247,56 +231,18 @@ export function ThemeSettingsTab({
         )}
       </div>
 
-      {/* Admin Password */}
-      <form
-        onSubmit={handleChangePassword}
-        className="space-y-3 rounded-[20px] border border-[#e4dff2] bg-white p-4"
-      >
+      {/* Firebase Account Security Info */}
+      <div className="space-y-2 rounded-[20px] border border-[#e4dff2] bg-white p-4">
         <div className="flex items-center gap-2">
-          <Lock size={15} className="text-[#1e1b3a]" />
+          <ShieldCheck size={16} className="text-[#287d4c]" />
           <h3 className="text-[14px] font-extrabold text-[#1e1b3a]">
-            Kata Sandi Admin
+            Keamanan Akun Admin (Firebase Auth)
           </h3>
         </div>
-        <p className="text-[12px] text-[#625d73]">
-          Berlaku untuk demo di browser ini. Untuk proteksi produksi multi-pengguna, hubungkan ke backend/auth (mis. Supabase).
+        <p className="text-[12.5px] text-[#625d73]">
+          Login sebagai <strong className="text-[#1e1b3a]">{adminEmail}</strong>. Hanya akun admin terverifikasi yang dapat menulis perubahan ke Cloud Firestore — pengunjung publik hanya bisa membaca.
         </p>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <input
-            type="password"
-            value={currentPass}
-            onChange={(e) => setCurrentPass(e.target.value)}
-            placeholder="Kata sandi saat ini"
-            className="w-full rounded-[12px] border border-[#d6d0e8] px-3 py-2 text-[13px] outline-none focus:border-[#1e1b3a]"
-          />
-          <input
-            type="password"
-            value={newPass}
-            onChange={(e) => setNewPass(e.target.value)}
-            placeholder="Kata sandi baru (min. 4)"
-            className="w-full rounded-[12px] border border-[#d6d0e8] px-3 py-2 text-[13px] outline-none focus:border-[#1e1b3a]"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="submit"
-            className="cursor-pointer rounded-[12px] border-[1.5px] border-[#1e1b3a] bg-[#1e1b3a] px-4 py-2 text-[12.5px] font-bold text-white hover:opacity-90"
-          >
-            Perbarui Kata Sandi
-          </button>
-          {passMsg && (
-            <span
-              className={`text-[12px] font-semibold ${
-                passMsg.type === 'ok' ? 'text-[#287d4c]' : 'text-[#c93b3b]'
-              }`}
-            >
-              {passMsg.text}
-            </span>
-          )}
-        </div>
-      </form>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-name: Deploy Public Site to GitHub Pages
+name: Deploy Warga Sebelah to GitHub Pages
 
 on:
   push:
@@ -30,8 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build public site only (without admin.html)
-        run: npm run build:public
+      - name: Build site with Firebase Auth & Firestore
+        run: npm run build
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -40,9 +40,9 @@ export function ProfileTab({
     setUploading(true);
     try {
       const dataUrl = await compressImageFile(file, {
-        maxWidth: 400,
-        maxHeight: 400,
-        quality: 0.86,
+        maxWidth: 280,
+        maxHeight: 280,
+        quality: 0.78,
       });
       onChangeProfile({ ...profile, avatarMode: 'image', avatarImageUrl: dataUrl });
     } catch (err) {

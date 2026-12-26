@@ -243,12 +243,22 @@ export function PublicPage({
 
         {/* Footer */}
         <footer className="mt-auto pt-10 text-center">
-          <p
-            className="text-[12px] font-medium"
-            style={{ color: theme.mutedTextColor }}
-          >
-            {config.profile.footerText}
-          </p>
+          {previewMode ? (
+            <p
+              className="text-[12px] font-medium"
+              style={{ color: theme.mutedTextColor }}
+            >
+              {config.profile.footerText}
+            </p>
+          ) : (
+            <a
+              href="./admin.html"
+              className="inline-block cursor-default text-[12px] font-medium no-underline outline-none"
+              style={{ color: theme.mutedTextColor }}
+            >
+              {config.profile.footerText}
+            </a>
+          )}
         </footer>
       </main>
 

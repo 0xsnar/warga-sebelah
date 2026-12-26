@@ -2,12 +2,8 @@ import { DEFAULT_CONFIG } from '../data/defaultConfig';
 import type { SiteConfig } from '../types';
 
 const STORAGE_KEY = 'warga_sebelah_site_config_v1';
-const ADMIN_PASS_KEY = 'warga_sebelah_admin_pass_v1';
-const ADMIN_SESSION_KEY = 'warga_sebelah_admin_session_v1';
 
-export const DEFAULT_ADMIN_PASSWORD = 'admin';
-
-function deepMergeConfig(raw: unknown): SiteConfig {
+export function deepMergeConfig(raw: unknown): SiteConfig {
   if (!raw || typeof raw !== 'object') return structuredClone(DEFAULT_CONFIG);
   const src = raw as Partial<SiteConfig>;
 
@@ -67,20 +63,15 @@ export function loadSiteConfig(): SiteConfig {
   }
 }
 
-export function saveSiteConfig(config: SiteConfig): { ok: boolean; error?: string } {
+export function saveSiteConfigCache(config: SiteConfig): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-    return { ok: true };
-  } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : 'Gagal menyimpan konfigurasi. Kemungkinan ukuran gambar terlalu besar.';
-    return { ok: false, error: message };
+  } catch {
+    // ignore storage quota errors for cache
   }
 }
 
-export function resetSiteConfig(): SiteConfig {
+export function resetSiteConfigCache(): SiteConfig {
   const fresh = structuredClone(DEFAULT_CONFIG);
   try {
     window.localStorage.removeItem(STORAGE_KEY);
@@ -99,42 +90,6 @@ export function parseImportedConfig(jsonText: string): {
     return { config: deepMergeConfig(parsed) };
   } catch {
     return { error: 'Format JSON tidak valid. Pastikan file konfigurasi benar.' };
-  }
-}
-
-export function getAdminPassword(): string {
-  try {
-    return window.localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASSWORD;
-  } catch {
-    return DEFAULT_ADMIN_PASSWORD;
-  }
-}
-
-export function setAdminPassword(newPassword: string): void {
-  try {
-    window.localStorage.setItem(ADMIN_PASS_KEY, newPassword);
-  } catch {
-    // ignore
-  }
-}
-
-export function isAdminAuthenticated(): boolean {
-  try {
-    return window.sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function setAdminAuthenticated(value: boolean): void {
-  try {
-    if (value) {
-      window.sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
-    } else {
-      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    }
-  } catch {
-    // ignore
   }
 }
 

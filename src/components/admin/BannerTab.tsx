@@ -27,9 +27,9 @@ export function BannerTab({ banner, onChange }: BannerTabProps) {
     setUploading(true);
     try {
       const dataUrl = await compressImageFile(file, {
-        maxWidth: 960,
-        maxHeight: 460,
-        quality: 0.84,
+        maxWidth: 760,
+        maxHeight: 360,
+        quality: 0.74,
       });
       onChange({ ...banner, mode: 'image', imageUrl: dataUrl });
     } catch (err) {
