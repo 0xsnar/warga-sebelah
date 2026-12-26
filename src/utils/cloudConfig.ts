@@ -1,5 +1,5 @@
 import { onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
-import { SITE_CONFIG_DOC_REF } from '../firebase';
+import { auth, SITE_CONFIG_DOC_REF } from '../firebase';
 import type { SiteConfig } from '../types';
 import { sanitizeUrl } from './image';
 import { deepMergeConfig, saveSiteConfigCache } from './storage';
@@ -30,36 +30,84 @@ export async function saveCloudSiteConfig(
   config: SiteConfig,
   _updatedByEmail: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const payload = {
+  // Explicitly pick known fields so stale keys from local cache can never leak in
+  const payload: SiteConfig = {
     banner: {
-      ...config.banner,
-      imageUrl: config.banner.imageUrl.trim(),
+      mode: config.banner.mode,
+      preset: config.banner.preset,
+      imageUrl: (config.banner.imageUrl || '').trim(),
+      imagePosition: config.banner.imagePosition,
+      imageOverlayOpacity: Number(config.banner.imageOverlayOpacity) || 0,
+      gradientFrom: config.banner.gradientFrom,
+      gradientTo: config.banner.gradientTo,
+      showBunting: Boolean(config.banner.showBunting),
+      height: config.banner.height,
     },
     profile: {
-      ...config.profile,
-      avatarImageUrl: config.profile.avatarImageUrl.trim(),
+      displayName: config.profile.displayName || '',
+      bio: config.profile.bio || '',
+      footerText: config.profile.footerText || '',
+      avatarMode: config.profile.avatarMode,
+      mascot: config.profile.mascot,
+      avatarImageUrl: (config.profile.avatarImageUrl || '').trim(),
+      initials: config.profile.initials || '',
+      avatarBgColor: config.profile.avatarBgColor,
+      showAvatarBorder: Boolean(config.profile.showAvatarBorder),
+      avatarBorderColor: config.profile.avatarBorderColor,
     },
     featuredLink: {
-      ...config.featuredLink,
-      url: config.featuredLink.url.trim() ? sanitizeUrl(config.featuredLink.url) : '',
+      enabled: Boolean(config.featuredLink.enabled),
+      label: config.featuredLink.label || '',
+      url: config.featuredLink.url?.trim() ? sanitizeUrl(config.featuredLink.url) : '',
+      icon: config.featuredLink.icon,
+      bgColor: config.featuredLink.bgColor,
+      textColor: config.featuredLink.textColor,
+      iconBgColor: config.featuredLink.iconBgColor,
+      iconColor: config.featuredLink.iconColor,
+      openInNewTab: Boolean(config.featuredLink.openInNewTab),
     },
-    productsSectionTitle: config.productsSectionTitle,
+    productsSectionTitle: config.productsSectionTitle || '',
     products: config.products.map((p) => ({
-      ...p,
-      url: p.url.trim() ? sanitizeUrl(p.url) : '#',
-      thumbImageUrl: p.thumbImageUrl.trim(),
+      id: p.id,
+      enabled: Boolean(p.enabled),
+      title: p.title || '',
+      subtitle: p.subtitle || '',
+      price: p.price || '',
+      description: p.description || '',
+      url: p.url?.trim() ? sanitizeUrl(p.url) : '#',
+      directLink: Boolean(p.directLink),
+      ctaLabel: p.ctaLabel || '',
+      thumbMode: p.thumbMode === 'image' ? 'image' : 'preset',
+      thumbPreset: p.thumbPreset,
+      thumbImageUrl: (p.thumbImageUrl || '').trim(),
     })),
-    linksSectionTitle: config.linksSectionTitle,
+    linksSectionTitle: config.linksSectionTitle || '',
     socialLinks: config.socialLinks.map((l) => ({
-      ...l,
-      url: l.url.trim() ? sanitizeUrl(l.url) : '#',
+      id: l.id,
+      enabled: Boolean(l.enabled),
+      label: l.label || '',
+      url: l.url?.trim() ? sanitizeUrl(l.url) : '#',
+      icon: l.icon,
+      iconBgColor: l.iconBgColor,
+      iconColor: l.iconColor,
+      openInNewTab: Boolean(l.openInNewTab),
     })),
-    theme: config.theme,
+    theme: {
+      pageBg: config.theme.pageBg,
+      outerBg: config.theme.outerBg,
+      textColor: config.theme.textColor,
+      mutedTextColor: config.theme.mutedTextColor,
+      accentColor: config.theme.accentColor,
+      cardBg: config.theme.cardBg,
+      cardBorderColor: config.theme.cardBorderColor,
+      linkBg: config.theme.linkBg,
+      linkBorderColor: config.theme.linkBorderColor,
+    },
   };
 
   const estimatedBytes = new Blob([JSON.stringify(payload)]).size;
+  const kb = Math.round(estimatedBytes / 1024);
   if (estimatedBytes > MAX_FIRESTORE_BYTES) {
-    const kb = Math.round(estimatedBytes / 1024);
     return {
       ok: false,
       error: `Total data (${kb} KB) melebihi batas gratis Firestore (~900 KB). Gunakan URL gambar atau perkecil jumlah gambar unggahan.`,
@@ -81,16 +129,11 @@ export async function saveCloudSiteConfig(
         : '';
     const message =
       err instanceof Error ? err.message : 'Gagal menyimpan perubahan ke Firebase.';
-    if (
-      code === 'permission-denied' ||
-      message.includes('permission-denied') ||
-      message.includes('Missing or insufficient')
-    ) {
-      return {
-        ok: false,
-        error: `Akses/validasi ditolak oleh Firestore Rules (${code || 'permission-denied'}). Periksa ukuran/format gambar & pastikan login dengan akun admin terverifikasi.`,
-      };
-    }
-    return { ok: false, error: `${code ? `[${code}] ` : ''}${message}` };
+    const currentEmail = auth.currentUser?.email || 'tidak ada';
+    const verified = auth.currentUser?.emailVerified ? 'ya' : 'tidak';
+    return {
+      ok: false,
+      error: `Gagal simpan (${code || 'error'}, akun: ${currentEmail}, verified: ${verified}, ukuran: ${kb} KB): ${message}`,
+    };
   }
 }

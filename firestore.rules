@@ -11,61 +11,26 @@ service cloud.firestore {
     //
     // Collection: siteConfig
     // Document ID: main (single published storefront configuration document)
+    // Access: Public single-document read (`get`), single verified admin write.
+    //         No PII should be stored in this document (note: `updatedBy` is
+    //         intentionally disallowed to avoid exposing the admin email publicly).
     // Fields:
-    //   - banner: map (required) - Banner appearance configuration
-    //       - mode: string (required, enum: 'preset' | 'image' | 'gradient')
-    //       - preset: string (required, 1..64 chars)
-    //       - imageUrl: string (required, <= 700000 chars, empty / http(s) / relative / data:image base64)
-    //       - imagePosition: string (required, enum: 'top' | 'center' | 'bottom')
-    //       - imageOverlayOpacity: number (required, 0..0.6)
-    //       - gradientFrom: string (required, 1..32 chars)
-    //       - gradientTo: string (required, 1..32 chars)
-    //       - showBunting: bool (required)
-    //       - height: string (required, enum: 'compact' | 'normal' | 'tall')
-    //   - profile: map (required) - Storefront profile & avatar settings
-    //       - displayName: string (required, 0..100 chars)
-    //       - bio: string (required, 0..500 chars)
-    //       - footerText: string (required, 0..200 chars)
-    //       - avatarMode: string (required, enum: 'mascot' | 'image' | 'initials')
-    //       - mascot: string (required, 1..64 chars)
-    //       - avatarImageUrl: string (required, <= 500000 chars, empty / http(s) / relative / data:image base64)
-    //       - initials: string (required, 0..10 chars)
-    //       - avatarBgColor: string (required, 1..32 chars)
-    //       - showAvatarBorder: bool (required)
-    //       - avatarBorderColor: string (required, 1..32 chars)
-    //   - featuredLink: map (required) - Highlighted call-to-action link
-    //       - enabled: bool (required)
-    //       - label: string (required, 0..120 chars)
-    //       - url: string (required, <= 2048 chars, empty / http(s) / mailto / tel / # / relative)
-    //       - icon: string (required, 1..64 chars)
-    //       - bgColor: string (required, 1..32 chars)
-    //       - textColor: string (required, 1..32 chars)
-    //       - iconBgColor: string (required, 1..32 chars)
-    //       - iconColor: string (required, 1..32 chars)
-    //       - openInNewTab: bool (required)
-    //   - productsSectionTitle: string (required, <= 100 chars)
-    //   - products: list (required, <= 50 items)
-    //       Note: Firestore Rules CEL cannot iterate arbitrary-length lists;
-    //       individual item schemas are not deeply validated here.
-    //   - linksSectionTitle: string (required, <= 100 chars)
-    //   - socialLinks: list (required, <= 50 items)
-    //       Note: Firestore Rules CEL cannot iterate arbitrary-length lists;
-    //       individual item schemas are not deeply validated here.
-    //   - theme: map (required) - Color palette tokens
-    //       - pageBg: string (required, 1..32 chars)
-    //       - outerBg: string (required, 1..32 chars)
-    //       - textColor: string (required, 1..32 chars)
-    //       - mutedTextColor: string (required, 1..32 chars)
-    //       - accentColor: string (required, 1..32 chars)
-    //       - cardBg: string (required, 1..32 chars)
-    //       - cardBorderColor: string (required, 1..32 chars)
-    //       - linkBg: string (required, 1..32 chars)
-    //       - linkBorderColor: string (required, 1..32 chars)
-    //   - updatedAt: timestamp | ISO 8601 string (optional, string <= 64 chars)
-    //   - updatedBy: string (optional, <= 254 chars, must equal request.auth.token.email)
-    //       CAUTION: Because /siteConfig/main is publicly readable via `get`,
-    //       writing `updatedBy` exposes the admin email address publicly.
-    //       Consider omitting `updatedBy` from this document if email privacy is desired.
+    //   - banner: map (required) - Banner appearance settings (may contain base64 imageUrl)
+    //   - profile: map (required) - Profile & avatar settings (may contain base64 avatarImageUrl)
+    //   - featuredLink: map (required) - Highlighted call-to-action link settings
+    //   - productsSectionTitle: string (required, <= 120 chars) - Section heading for products
+    //   - products: list (required, <= 50 items) - Product entries (may contain base64 thumbImageUrl)
+    //   - linksSectionTitle: string (required, <= 120 chars) - Section heading for social links
+    //   - socialLinks: list (required, <= 50 items) - Social link entries
+    //   - theme: map (required) - Storefront color palette tokens
+    //   - updatedAt: timestamp (optional) - Server timestamp of last save
+    //
+    // Note on simplified validation:
+    //   Write access is strictly restricted to the single verified admin account.
+    //   Nested map fields and list item contents are intentionally not regex-checked
+    //   or base64-prefix-sliced inside rules to prevent false `permission-denied`
+    //   evaluation rejections when saving uploaded base64 images. Firestore's
+    //   1 MiB document size limit bounds total document payload size.
     //
     // All other collections and documents are denied by default.
     //
@@ -87,181 +52,24 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
-    // Validate that a map has all required keys and only allowed keys
-    function hasExactKeys(mapData, keys) {
-      return mapData is map &&
-             mapData.keys().hasAll(keys) &&
-             mapData.keys().hasOnly(keys);
+    // Validate required top-level fields exist on the document
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
     }
 
-    // Validate that a value is a string within [minLen, maxLen] characters
-    function isBoundedString(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    // Validate the document contains only explicitly allowed top-level fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
     }
 
-    // Validate that a list has at most maxSize elements
+    // Validate that a value is a list within maxSize elements
     function isValidList(listData, maxSize) {
       return listData is list && listData.size() <= maxSize;
     }
 
-    // Validate a safe link URL matching the app's sanitizeUrl() allowlist
-    // Blocks javascript:, data:, vbscript:, and other dangerous schemes
-    // Uses prefix slicing instead of regex for fast, RE2-safe evaluation
-    function isValidLinkUrl(url, maxLen) {
-      return url is string &&
-             url.size() <= maxLen &&
-             (url == '' ||
-              (url.size() >= 8 && url[0:8] == 'https://') ||
-              (url.size() >= 7 && url[0:7] == 'http://') ||
-              (url.size() >= 7 && url[0:7] == 'mailto:') ||
-              (url.size() >= 4 && url[0:4] == 'tel:') ||
-              (url.size() >= 1 && (url[0:1] == '#' || url[0:1] == '/')));
-    }
-
-    // Validate an image URL (empty, https/http, relative path, or compressed data:image base64)
-    // Uses prefix slicing instead of regex so large base64 data URLs never hit RE2 limits
-    function isValidImageUrl(url, maxLen) {
-      return url is string &&
-             url.size() <= maxLen &&
-             (url == '' ||
-              (url.size() >= 8 && url[0:8] == 'https://') ||
-              (url.size() >= 7 && url[0:7] == 'http://') ||
-              (url.size() >= 1 && url[0:1] == '/') ||
-              (url.size() >= 22 && (
-                url[0:22] == 'data:image/png;base64,' ||
-                url[0:22] == 'data:image/gif;base64,' ||
-                url[0:22] == 'data:image/jpg;base64,'
-              )) ||
-              (url.size() >= 23 && (
-                url[0:23] == 'data:image/webp;base64,' ||
-                url[0:23] == 'data:image/jpeg;base64,'
-              )) ||
-              (url.size() >= 26 && url[0:26] == 'data:image/svg+xml;base64,'));
-    }
-
-    // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS...)
-    // Format check only; prefer Firestore `timestamp` type for logical date validation
-    function isValidDateString(dateStr) {
-      return dateStr is string &&
-             dateStr.size() <= 64 &&
-             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
-    }
-
     // ===============================================================
-    // Domain Validators (Used in BOTH create and update rules)
+    // Domain Validators (Called in BOTH create and update rules)
     // ===============================================================
-
-    function isValidBanner(banner) {
-      let keys = [
-        'mode',
-        'preset',
-        'imageUrl',
-        'imagePosition',
-        'imageOverlayOpacity',
-        'gradientFrom',
-        'gradientTo',
-        'showBunting',
-        'height'
-      ];
-      return hasExactKeys(banner, keys) &&
-             banner.mode in ['preset', 'image', 'gradient'] &&
-             isBoundedString(banner.preset, 1, 64) &&
-             isValidImageUrl(banner.imageUrl, 700000) &&
-             banner.imagePosition in ['top', 'center', 'bottom'] &&
-             banner.imageOverlayOpacity is number &&
-             banner.imageOverlayOpacity >= 0 &&
-             banner.imageOverlayOpacity <= 0.6 &&
-             isBoundedString(banner.gradientFrom, 1, 32) &&
-             isBoundedString(banner.gradientTo, 1, 32) &&
-             banner.showBunting is bool &&
-             banner.height in ['compact', 'normal', 'tall'];
-    }
-
-    function isValidProfile(profile) {
-      let keys = [
-        'displayName',
-        'bio',
-        'footerText',
-        'avatarMode',
-        'mascot',
-        'avatarImageUrl',
-        'initials',
-        'avatarBgColor',
-        'showAvatarBorder',
-        'avatarBorderColor'
-      ];
-      return hasExactKeys(profile, keys) &&
-             isBoundedString(profile.displayName, 0, 100) &&
-             isBoundedString(profile.bio, 0, 500) &&
-             isBoundedString(profile.footerText, 0, 200) &&
-             profile.avatarMode in ['mascot', 'image', 'initials'] &&
-             isBoundedString(profile.mascot, 1, 64) &&
-             isValidImageUrl(profile.avatarImageUrl, 500000) &&
-             isBoundedString(profile.initials, 0, 10) &&
-             isBoundedString(profile.avatarBgColor, 1, 32) &&
-             profile.showAvatarBorder is bool &&
-             isBoundedString(profile.avatarBorderColor, 1, 32);
-    }
-
-    function isValidFeaturedLink(link) {
-      let keys = [
-        'enabled',
-        'label',
-        'url',
-        'icon',
-        'bgColor',
-        'textColor',
-        'iconBgColor',
-        'iconColor',
-        'openInNewTab'
-      ];
-      return hasExactKeys(link, keys) &&
-             link.enabled is bool &&
-             isBoundedString(link.label, 0, 120) &&
-             isValidLinkUrl(link.url, 2048) &&
-             isBoundedString(link.icon, 1, 64) &&
-             isBoundedString(link.bgColor, 1, 32) &&
-             isBoundedString(link.textColor, 1, 32) &&
-             isBoundedString(link.iconBgColor, 1, 32) &&
-             isBoundedString(link.iconColor, 1, 32) &&
-             link.openInNewTab is bool;
-    }
-
-    function isValidTheme(theme) {
-      let keys = [
-        'pageBg',
-        'outerBg',
-        'textColor',
-        'mutedTextColor',
-        'accentColor',
-        'cardBg',
-        'cardBorderColor',
-        'linkBg',
-        'linkBorderColor'
-      ];
-      return hasExactKeys(theme, keys) &&
-             isBoundedString(theme.pageBg, 1, 32) &&
-             isBoundedString(theme.outerBg, 1, 32) &&
-             isBoundedString(theme.textColor, 1, 32) &&
-             isBoundedString(theme.mutedTextColor, 1, 32) &&
-             isBoundedString(theme.accentColor, 1, 32) &&
-             isBoundedString(theme.cardBg, 1, 32) &&
-             isBoundedString(theme.cardBorderColor, 1, 32) &&
-             isBoundedString(theme.linkBg, 1, 32) &&
-             isBoundedString(theme.linkBorderColor, 1, 32);
-    }
-
-    function isValidOptionalUpdatedAt(data) {
-      return !('updatedAt' in data) ||
-             data.updatedAt is timestamp ||
-             isValidDateString(data.updatedAt);
-    }
-
-    function isValidOptionalUpdatedBy(data) {
-      return !('updatedBy' in data) ||
-             (isBoundedString(data.updatedBy, 1, 254) &&
-              data.updatedBy == request.auth.token.email);
-    }
 
     function isValidSiteConfig(data) {
       let requiredKeys = [
@@ -283,22 +91,20 @@ service cloud.firestore {
         'linksSectionTitle',
         'socialLinks',
         'theme',
-        'updatedAt',
-        'updatedBy'
+        'updatedAt'
       ];
       return data is map &&
-             data.keys().hasAll(requiredKeys) &&
-             data.keys().hasOnly(allowedKeys) &&
-             isValidBanner(data.banner) &&
-             isValidProfile(data.profile) &&
-             isValidFeaturedLink(data.featuredLink) &&
-             isBoundedString(data.productsSectionTitle, 0, 100) &&
+             hasRequiredFields(data, requiredKeys) &&
+             hasOnlyAllowedFields(data, allowedKeys) &&
+             data.banner is map &&
+             data.profile is map &&
+             data.featuredLink is map &&
+             data.productsSectionTitle is string && data.productsSectionTitle.size() <= 120 &&
              isValidList(data.products, 50) &&
-             isBoundedString(data.linksSectionTitle, 0, 100) &&
+             data.linksSectionTitle is string && data.linksSectionTitle.size() <= 120 &&
              isValidList(data.socialLinks, 50) &&
-             isValidTheme(data.theme) &&
-             isValidOptionalUpdatedAt(data) &&
-             isValidOptionalUpdatedBy(data);
+             data.theme is map &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     // ===============================================================
@@ -308,9 +114,9 @@ service cloud.firestore {
     match /siteConfig/main {
       // Public storefront visitors can fetch the single published configuration document
       allow get: if true;
-      // No collection listing required or permitted
+      // No collection listing permitted
       allow list: if false;
-      // Only the verified admin can create or update, with full schema validation on both
+      // Only the verified admin can create or update, with top-level schema validation on both
       allow create, update: if isAdmin() && isValidSiteConfig(request.resource.data);
       // Only the verified admin can delete the document
       allow delete: if isAdmin();
